@@ -58,7 +58,7 @@ export class Outbox {
       await this.store.setItem(LINK, JSON.stringify(this.link));
       this.error = ''; this.tell(); this.sync();
       return '';
-    } catch { return 'Could not reach the server. Check that it is running and the phone is connected to it.'; }
+    } catch { return 'Could not reach the server. Check the address and that the server is running, then try again. A free online server can take a minute to wake.'; }
   }
   async unpair() { this.link = null; this.error = ''; await this.store.setItem(LINK, 'null'); this.tell(); }
 
@@ -79,7 +79,8 @@ export class Outbox {
   }
 
   private async post(url: string, body: unknown, token?: string) {
-    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
+    // A free online server sleeps when unused and needs about a minute to wake. A laptop answers at once or not at all.
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), url.startsWith('https:') ? 100000 : 8000);
     try {
       return await this.call(url, { method: 'POST', signal: stop.signal, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
     } finally { clearTimeout(timer); }

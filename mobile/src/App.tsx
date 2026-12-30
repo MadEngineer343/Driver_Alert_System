@@ -108,7 +108,7 @@ export default function App() {
             {!!message && <Text style={s.message} accessibilityLiveRegion="polite">{message}</Text>}
             <Button label={starting ? 'Starting the camera' : 'Start'} big disabled={starting} onPress={start} />
             <Button label="Settings" quiet onPress={() => setScreen('settings')} />
-            <Text style={s.small}>{!paired ? 'Trip history is kept on this phone until you connect it to your laptop in Settings.' : sync.error || (sync.waiting ? `${sync.waiting} records waiting to be sent` : 'Trip history is up to date on your laptop.')}</Text>
+            <Text style={s.small}>{!paired ? 'Trip history is kept on this phone until you connect it to your server in Settings.' : sync.error || (sync.waiting ? `${sync.waiting} records waiting to be sent` : 'Trip history is up to date on your server.')}</Text>
           </ScrollView>
         )}
       </SafeAreaView>
@@ -169,16 +169,16 @@ function SettingsScreen(p: {
       <Stepper name="Alarm when the head tilts past" value={p.prefs.tilt} unit="°" min={15} max={35} step={5} set={tilt => p.change({ tilt })} />
       <Stepper name="Speed used for looking away" value={p.prefs.speed} unit=" km/h" min={0} max={120} step={10} set={speed => p.change({ speed })} />
       <Box style={s.line}><Text style={[s.body, s.grow]}>Spoken advice</Text><Switch accessibilityLabel="Spoken advice" value={p.prefs.voice} onValueChange={voice => p.change({ voice })} /></Box>
-      <Text style={s.h2}>Trip history on your laptop</Text>
+      <Text style={s.h2}>Trip history on your server</Text>
       {p.paired ? <>
         <Text style={s.body}>{p.sync.error || (p.sync.waiting ? `${p.sync.waiting} records waiting to be sent` : 'Connected. Everything has been sent.')}</Text>
         <Button label="Disconnect" quiet onPress={() => { p.onUnpair(); }} />
       </> : <>
-        <Text style={s.small}>Sends the time, type and measurements of each alert to your own laptop. Pictures and video are never saved or sent.</Text>
-        <TextInput style={s.input} value={address} onChangeText={setAddress} accessibilityLabel="Phone address" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
-        <TextInput style={s.input} value={code} onChangeText={setCode} accessibilityLabel="Pairing code" placeholder="Pairing code" placeholderTextColor="#a3b5b3" keyboardType="number-pad" />
+        <Text style={s.small}>Sends the time, type and measurements of each alert to your own server, on your laptop or online. Pictures and video are never saved or sent.</Text>
+        <TextInput style={s.input} value={address} onChangeText={setAddress} accessibilityLabel="Server address" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+        <TextInput style={s.input} value={code} onChangeText={setCode} accessibilityLabel="Pairing code" placeholder="Pairing code" placeholderTextColor="#a3b5b3" autoCapitalize="none" autoCorrect={false} autoComplete="off" />
         {!!wrong && <Text style={s.message}>{wrong}</Text>}
-        <Button label={busy ? 'Connecting' : 'Connect'} disabled={busy || !code} onPress={async () => { setBusy(true); setWrong(await p.onPair(address, code)); setBusy(false); setCode(''); }} />
+        <Button label={busy ? 'Connecting, up to a minute' : 'Connect'} disabled={busy || !code} onPress={async () => { setBusy(true); setWrong(await p.onPair(address, code)); setBusy(false); setCode(''); }} />
       </>}
     </ScrollView>
   );

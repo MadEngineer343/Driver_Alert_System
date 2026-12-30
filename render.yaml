@@ -1,0 +1,22 @@
+# Tells Render how to run the server. No secret is written here: Render makes two and asks for the third.
+services:
+  - type: web
+    name: driver-alert
+    runtime: node
+    plan: free
+    region: singapore # cannot be changed later
+    branch: main
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass # only after the tests on GitHub pass
+    envVars:
+      - key: NODE_VERSION
+        value: 26.15.1
+      - key: MONGODB_URI
+        sync: false # Render asks for it: the connection string from Atlas
+      - key: PAIRING_CODE
+        generateValue: true
+      - key: DASHBOARD_PASSWORD
+        generateValue: true

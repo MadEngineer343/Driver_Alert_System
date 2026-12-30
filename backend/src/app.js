@@ -22,10 +22,12 @@ const date = (v, name) => {
 };
 const number = v => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
-export function createApp({ pairingCode, now = Date.now }) {
+/** With a dashboardPassword the server is on the internet: it asks for that password instead of requiring this laptop. */
+export function createApp({ pairingCode, dashboardPassword, now = Date.now }) {
+  const online = !!dashboardPassword;
   const app = express();
   app.disable('x-powered-by');
-  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } }, strictTransportSecurity: false }));
+  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } }, strictTransportSecurity: online }));
   app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/health', (req, res) => {
@@ -33,13 +35,15 @@ export function createApp({ pairingCode, now = Date.now }) {
     res.status(database ? 200 : 503).json({ ok: database, database });
   });
 
-  // Wrong pairing codes are limited to 10 in 10 minutes for the whole server, so a code cannot be guessed.
+  // On the laptop the code has 6 digits, so wrong codes are limited to 10 in 10 minutes for the whole server.
+  // Online that limit would let any stranger lock the owner out. There the code is long and random (see
+  // config.js), which cannot be guessed at any speed.
   let misses = [];
   app.post('/api/devices/pair', async (req, res) => {
     misses = misses.filter(t => now() - t < 600_000);
-    need(misses.length < 10, 429, 'Too many wrong codes. Wait 10 minutes.');
+    need(online || misses.length < 10, 429, 'Too many wrong codes. Wait 10 minutes.');
     if (!same(String(req.body?.code ?? ''), pairingCode)) {
-      misses.push(now());
+      if (!online) misses.push(now());
       throw new Problem(401, 'That pairing code is not right.');
     }
     const token = randomBytes(32).toString('hex');
@@ -108,7 +112,19 @@ export function createApp({ pairingCode, now = Date.now }) {
     next();
   };
 
-  app.get('/api/trips', laptopOnly, async (req, res) => {
+  // The browser asks for the password itself and sends it with each request. Any user name is accepted.
+  const signedIn = (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const sent = Buffer.from(/^Basic ([A-Za-z0-9+/=]+)$/i.exec(req.get('authorization') ?? '')?.[1] ?? '', 'base64').toString();
+    if (!same(sent.slice(sent.indexOf(':') + 1), dashboardPassword)) {
+      res.set('WWW-Authenticate', 'Basic realm="Driver Alert dashboard", charset="UTF-8"');
+      throw new Problem(401, 'The dashboard needs its password.');
+    }
+    next();
+  };
+  const owner = online ? signedIn : laptopOnly;
+
+  app.get('/api/trips', owner, async (req, res) => {
     const trips = await Trip.find().sort({ startedAt: -1 }).limit(50).populate('device', 'name kind').lean();
     const counts = await DriverEvent.aggregate([
       { $match: { trip: { $in: trips.map(t => t._id) } } },
@@ -121,12 +137,12 @@ export function createApp({ pairingCode, now = Date.now }) {
     })));
   });
 
-  app.get('/api/trips/:id/events', laptopOnly, async (req, res) => {
+  app.get('/api/trips/:id/events', owner, async (req, res) => {
     const events = await DriverEvent.find({ trip: String(req.params.id) }).sort({ at: 1 }).limit(2000).lean();
     res.json(events.map(({ _id, device, trip, __v, ...e }) => ({ id: _id, ...e })));
   });
 
-  app.use('/', laptopOnly, express.static(fileURLToPath(new URL('../public', import.meta.url))));
+  app.use('/', owner, express.static(fileURLToPath(new URL('../public', import.meta.url))));
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
   app.use((err, req, res, next) => {
     const status = err.status ?? err.statusCode ?? 500;

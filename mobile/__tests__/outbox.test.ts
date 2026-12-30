@@ -42,6 +42,18 @@ test('a trip that ends while its start is being sent is sent again', async () =>
   expect(sent.map(s => !!s.trips[0].endedAt)).toEqual([false, true]);
 });
 
+test('an online server gets time to wake up, a laptop does not', async () => {
+  jest.useFakeTimers();
+  try {
+    const call = ((_: string, init: RequestInit) => new Promise((_ok, fail) => init.signal!.addEventListener('abort', () => fail(new Error('stopped'))))) as unknown as typeof fetch;
+    for (const [address, wait] of [['localhost:4000', 8000], ['example.com', 100000]] as const) {
+      let answer = ''; new Outbox(memory(), call).pair(address, '1', 'x').then(a => { answer = a; });
+      await jest.advanceTimersByTimeAsync(wait - 1); expect(answer).toBe('');
+      await jest.advanceTimersByTimeAsync(1); expect(answer).toMatch(/Could not reach/);
+    }
+  } finally { jest.useRealTimers(); }
+});
+
 test('unencrypted addresses are accepted only close to home', () => {
   expect(cleanAddress('192.168.1.5:4000')).toBe('http://192.168.1.5:4000');
   expect(cleanAddress('http://localhost:4000/')).toBe('http://localhost:4000');
