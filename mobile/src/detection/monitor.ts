@@ -46,12 +46,13 @@ const detail = (o: Decision) =>
   o.cause === 'drowsy' ? o.reasons.map(r => REASON[r](o)).join(', ')
     : o.cause === 'distracted' ? `away for ${o.awayFor.toFixed(1)} s`
       : o.cause === 'tilt' || o.cause === 'headfallen' ? `${DIR[o.tiltDir]}${lean(o)}° for ${o.tiltFor.toFixed(1)} s`
-        : o.level >= 2 ? `eyes shut for ${o.closedFor.toFixed(1)} s` : '';
+        : o.cause === 'headdown' && !o.closedFor ? `head down or out of view for ${o.sunkFor.toFixed(1)} s`
+          : o.level >= 2 ? `eyes shut for ${o.closedFor.toFixed(1)} s` : '';
 
 type Step = { name: string; say: string; limit: number; quiet?: true; check(o: Decision): string | false };
 const loud = (o: Decision) => o.level >= 2;
 // Lids look lower when the chin drops, so the eye rule may answer before the tilt rule. Say which one it was.
-const why = (o: Decision) => (o.cause === 'headfallen' ? '' : ', because the eyes looked shut');
+const why = (o: Decision) => (o.cause === 'headfallen' ? '' : o.cause === 'headdown' && !o.closedFor ? ', because the head stayed down or out of view' : ', because the eyes looked shut');
 const eyes = (n: number): Step => ({ name: `Eyes closed, ${n} of 3`, say: 'Close your eyes and keep them closed until the alarm.', limit: 9, check: o => loud(o) && `alarm after ${o.closedFor.toFixed(1)} s shut` });
 const away = (side: string): Step => ({ name: `Look ${side}`, say: `Turn your head to the ${side} and hold it until the chime.`, limit: 10, check: o => o.cause === 'distracted' && `alert after ${o.awayFor.toFixed(1)} s away` });
 export const TEST_STEPS: Step[] = [

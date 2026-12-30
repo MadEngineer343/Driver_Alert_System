@@ -4,7 +4,7 @@ export type Cause = 'awake' | 'noface' | 'drowsy' | 'distracted' | 'headdown' | 
 export type Decision = {
   t: number; level: 0 | 1 | 2 | 3 | 4; cause: Cause; reasons: ('perclos' | 'nods' | 'yawns' | 'microsleeps')[];
   events: ('gap' | 'closureEnd' | 'nod' | 'yawn')[]; face: boolean; eyesSeen: boolean; openness: number | null; shut: boolean;
-  closedFor: number; seenShut: number; perclos: number | null; watched: number; yawns: number; nods: number; microsleeps: number;
+  closedFor: number; seenShut: number; sunkFor: number; perclos: number | null; watched: number; yawns: number; nods: number; microsleeps: number;
   forward: number; side: number; yaw: number; tiltFor: number; tiltDir: '' | 'forward' | 'back' | 'left' | 'right'; awayFor: number;
 };
 export type Settings = { microsleepS: number; perclosPct: number; tilt: number; perclosMinS: number };

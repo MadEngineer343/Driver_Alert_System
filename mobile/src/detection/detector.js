@@ -1,5 +1,5 @@
 // Copied from the simulator (reference/simulator/detector.js). Differences, all from tests on a real phone:
-// the export, sureShutS, dropDeg, a smaller openGap, and the face model's blink score as a second reading of the eyes.
+// the export, sureShutS, dropDeg, sunkS, a blink while turning away, a smaller openGap, and the face model's blink score as a second reading of the eyes.
 // Drowsiness decision rules. No camera, screen or browser code in here, only numbers in and a
 // decision out, so the same rules can be carried over to the hardware stage.
 //
@@ -27,7 +27,8 @@ const DEFAULTS = {
   tiltWarnS: 1.5,       // first a short warning, so that a brief lean or glance stays quiet
   tiltAlarmS: 3.0,      // then the loud alarm
   tiltReturnS: 0.3,
-  dropDeg: 12, dropMoveDeg: 6, // face lost at least this far down, after moving this much in a second: a falling head
+  dropDeg: 12, dropMoveDeg: 6, // face lost at least this far down, after moving this much in 2 seconds: a falling head
+  steadyS: 0.5, sunkS: 5.0, sunkMaxS: 35, // a head that sank and was not seen steadily upright since: loud, even if the face flickers in and out
   nodDeg: 14, nodEyesS: 0.3, nodMaxS: 3.0, nodsForDrowsy: 2, nodWindowS: 120, // head drops with shut eyes, then jerks up
   yawnMouth: 0.5, yawnS: 1.5, yawnsForDrowsy: 3, yawnWindowS: 300,
   microsleepsForDrowsy: 2, microsleepWindowS: 600,
@@ -62,7 +63,7 @@ class DrowsinessDetector {
   clearTimers() {
     this.closedAt = null; this.openAt = null; this.down = false; this.seenShut = 0; this.hidden = false; this.mouthAt = null; this.yawned = false;
     this.awayAt = null; this.backAt = null; this.lostAt = null; this.openness = 1; this.last = null;
-    this.path = []; this.tiltAt = null; this.upAt = null; this.tiltDir = ''; this.nodAt = null; this.nodShut = 0; this.head = { forward: 0, side: 0, yaw: 0 };
+    this.path = []; this.goodAt = null; this.offAt = null; this.sank = false; this.tiltAt = null; this.upAt = null; this.tiltDir = ''; this.nodAt = null; this.nodShut = 0; this.head = { forward: 0, side: 0, yaw: 0 };
   }
 
   // open and closed are lists of frames recorded while the person had their eyes open, then shut.
@@ -127,14 +128,24 @@ class DrowsinessDetector {
     }
     const { forward, side, yaw } = this.head;
     const lean = Math.max(forward, Math.abs(side));
-    if (f.face) { this.path.push([t, lean]); while (t - this.path[0][0] > 1000) this.path.shift(); }
+    // How long since the driver was last seen steadily upright and facing ahead, whatever the reason.
+    if (f.face && Math.abs(yaw) <= s.yawAway && lean < s.tilt) {
+      if (this.goodAt === null) this.goodAt = t;
+      if (since(this.goodAt) >= s.steadyS) { this.offAt = null; this.sank = false; }
+    } else { this.goodAt = null; if (this.offAt === null) this.offAt = t; // Far turned, the lean cannot be trusted.
+      if (f.face && lean >= s.tilt && Math.abs(yaw) <= s.yawAway) this.sank = true; }
+    if (f.face) { this.path.push([t, lean, Math.abs(yaw)]); while (t - this.path[0][0] > 2000) this.path.shift(); }
     else if (this.lostAt === null) {
       this.lostAt = t;
+      const before = this.path.filter(p => t - p[0] <= 2000), moved = (now, k) => (before.length ? now - Math.min(...before.map(p => p[k])) : 0);
+      const sank = moved(lean, 1), turned = moved(Math.abs(yaw), 2);
       // A head can fall out of the picture before it passes the tilt limit. Count that as a tilt from here on.
-      const from = Math.min(...this.path.filter(p => t - p[0] <= 1000).map(p => p[1]));
-      if (this.tiltAt === null && Math.abs(yaw) < s.yawAway - 8 && lean >= s.dropDeg && lean - from >= s.dropMoveDeg) {
+      if (this.tiltAt === null && Math.abs(yaw) < s.yawAway - 8 && lean >= s.dropDeg && sank >= s.dropMoveDeg) {
         this.tiltAt = t; this.upAt = null; this.tiltDir = forward >= Math.abs(side) ? 'forward' : side > 0 ? 'right' : 'left';
       }
+      if (lean >= s.dropDeg && sank >= s.dropMoveDeg) this.sank = true;
+      // People blink as they turn their head. A turn out of the picture that began with a blink is looking away, not sleep.
+      if (this.closedAt !== null && this.seenShut < s.sureShutS && Math.abs(yaw) > 15 && turned >= 10 && turned > sank) { this.closedAt = null; this.openAt = null; }
     }
     // Turned right away, as when looking out of the side window: lids and tilt cannot be read, only the turn.
     profile = Math.abs(yaw) > s.yawAway - 8 && !eyesSeen;
@@ -221,6 +232,8 @@ class DrowsinessDetector {
     if (reasons.length) { level = 1; cause = 'drowsy'; }
     if (awayFor >= awayLimit) { level = 1; cause = 'distracted'; }
     if (tiltFor >= s.tiltWarnS) { level = 1; cause = 'tilt'; }
+    const sunkFor = this.sank ? since(this.offAt) : 0;
+    if (sunkFor >= s.sunkS && sunkFor < s.sunkMaxS) { level = 2; cause = 'headdown'; }
     if (closedFor >= s.microsleepS + (this.down ? s.headDownExtraS : this.unsure())) { level = 2; cause = this.down ? 'headdown' : 'microsleep'; }
     if (tiltFor >= s.tiltAlarmS) { level = 3; cause = 'headfallen'; }
     if (closedFor >= s.sleepS) { level = 3; cause = 'asleep'; }
@@ -228,7 +241,7 @@ class DrowsinessDetector {
 
     return {
       t, level, cause, reasons, events, face: f.face, eyesSeen, openness: eyesSeen ? this.openness : null, shut, closedFor, seenShut: this.seenShut,
-      perclos, watched: seen, yawns: this.yawns.length, nods: this.nods.length, microsleeps: this.micro.length, slowBlinks: this.slow.length,
+      sunkFor, perclos, watched: seen, yawns: this.yawns.length, nods: this.nods.length, microsleeps: this.micro.length, slowBlinks: this.slow.length,
       forward, side, yaw, tiltFor, tiltDir: this.tiltDir, awayFor, awayLimit, mouth: f.mouth || 0
     };
   }

@@ -98,6 +98,39 @@ test('a hidden face without a falling head is only announced', () => {
   }
 });
 
+test('a blink while turning out of the picture is looking away, not sleep', () => {
+  const d = driver(); d.setUp();
+  let n = 0; d.act(0.4, () => { n += 1; return { yaw: n * 2.5, eye: n > 4 ? 0 : 1 }; }); d.act(4, { face: false });
+  expect(d.log.alarms).toEqual([]); expect(d.log.events.map(e => e.type)).toContain('distracted');
+  const asleep = driver(); asleep.setUp(); // eyes seen shut for half a second first: still loud
+  n = 0; asleep.act(0.5, { eye: 0 }); asleep.act(0.4, () => ({ yaw: ++n * 2.5, eye: 0 })); asleep.act(2, { face: false });
+  expect(asleep.log.alarms.some(a => a[1] === 2)).toBe(true);
+});
+
+test('a head that sank and keeps flickering in and out of view is loud', () => {
+  const d = driver(); d.setUp();
+  let n = 0; d.act(0.5, () => ({ forward: ++n * 1.7 }));
+  for (let i = 0; i < 5; i++) { d.act(1.1, { face: false }); d.act(0.4, { forward: 5 }); } // never steadily upright
+  expect(d.log.alarms.some(a => a[1] === 2)).toBe(true);
+  expect(d.log.events.find(e => e.type === 'headdown')!.detail).toMatch(/head down or out of view/);
+  d.act(2); expect(d.log.alarms.at(-1)![1]).toBe(0);
+});
+
+test('mirror and shoulder checks stay quiet, also when the face is lost', () => {
+  const d = driver(); d.setUp();
+  for (const side of [1, -1]) for (const forward of [0, 14]) {
+    let n = 0; d.act(0.4, () => { n += 1; return { yaw: side * n * 3, forward: forward * n / 8, eye: n > 5 ? 0 : 1 }; });
+    d.act(1, { face: false }); d.act(3);
+  }
+  expect(d.log.alarms).toEqual([]); expect(d.log.events).toEqual([]);
+});
+
+test('the test report explains a check that gave no alert', () => {
+  const d = driver(); d.setUp(); d.m.startTest(); d.act(45);
+  const line = d.m.report().split('\n').find(l => l.startsWith('Failed: Eyes closed, 1 of 3'))!;
+  expect(line).toMatch(/no alert.*The app decided: awake at 0\.0 s\. Eyes\/forward\/side\/turned: 100\/0\/0\/0 /);
+});
+
 test('the test report explains a false alarm', () => {
   const d = driver(); d.setUp(); d.m.startTest();
   let n = 0; d.act(8, () => ({ eye: ++n > 100 ? 0.2 : 1 })); // lids low from 5 s on

@@ -35,7 +35,19 @@ export class Report {
     const a = this.step, seconds = a.length > 1 ? (a[a.length - 1].t - a[0].t) / 1000 : 0;
     const open = a.map(s => s.o.openness).filter((v): v is number => v !== null);
     this.lines.push(`${passed ? 'Passed' : 'Failed'}: ${name}, ${detail}. ${seconds ? ((a.length - 1) / seconds).toFixed(1) : '?'} pictures/s, ${Math.round(mean(a.map(s => s.f.took ?? NaN)))} ms each, face lost ${pct(1 - mean(a.map(s => +s.f.face)))}%, `
-      + `light ${Math.round(mean(a.map(s => s.light)))}, eyes ${open.length ? `${pct(Math.min(...open))} lowest, ${pct(middle(open))} usual` : 'not seen'}.${alarmed ? ` ${this.moment()}` : ''}`);
+      + `light ${Math.round(mean(a.map(s => s.light)))}, eyes ${open.length ? `${pct(Math.min(...open))} lowest, ${pct(middle(open))} usual` : 'not seen'}.${alarmed ? ` ${this.moment()}` : passed ? '' : ` ${this.whole()}`}`);
+  }
+
+  // For a check that gave no alert: the whole step, about three times a second, and everything the rules said during it.
+  private whole() {
+    const a = this.step, at = (s: Seen) => ((s.t - a[0].t) / 1000).toFixed(1), said: string[] = [], picked: Seen[] = [];
+    let cause = '';
+    for (const s of a) {
+      if (s.o.cause !== cause) { cause = s.o.cause; said.push(`${cause} at ${at(s)} s`); }
+      if (!picked.length || s.t - picked[picked.length - 1].t >= 350) picked.push(s);
+    }
+    return `The app decided: ${said.join(', ')}. Eyes/forward/side/turned: `
+      + picked.map(s => (s.f.face ? `${pct(s.o.openness)}/${Math.round(s.o.forward)}/${Math.round(s.o.side)}/${Math.round(s.o.yaw)}` : 'x')).join(' ');
   }
 
   // The last seconds before now, five times a second: eyes open / blink score / looking-down score. x = face or eyes not seen.
