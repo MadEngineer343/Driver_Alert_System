@@ -12,9 +12,11 @@ export type FaceEvent = {
   earR: number;
   mouth: number;
   camYaw: number;
-  /** The face model's own scores, 0 to 1. Reported for tuning; no alarm depends on them. */
+  /** The face model's own scores, 0 to 1. lookDown is only reported, for tuning. */
   blink: number;
   lookDown: number;
+  /** Milliseconds spent finding the face in this picture. */
+  took: number;
   r: ReadonlyArray<number>;
 };
 export type StoppedEvent = { reason: string };

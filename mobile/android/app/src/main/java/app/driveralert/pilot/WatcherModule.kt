@@ -16,6 +16,8 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -24,6 +26,8 @@ class WatcherModule(private val context: ReactApplicationContext) : NativeWatche
   private val eye = Eye(context) { p, lens -> picture(p, lens) }
   private val siren = Siren(context)
   private val worker = Executors.newSingleThreadExecutor()
+  private val painter = Executors.newSingleThreadExecutor()
+  private val drawing = AtomicBoolean(false)
   private val main = Handler(Looper.getMainLooper())
   private val displays = context.getSystemService(DisplayManager::class.java)
   private var voice: TextToSpeech? = null
@@ -107,7 +111,7 @@ class WatcherModule(private val context: ReactApplicationContext) : NativeWatche
   }
 
   override fun invalidate() {
-    stop(); voice?.shutdown(); voice = null; worker.shutdown()
+    stop(); voice?.shutdown(); voice = null; worker.shutdown(); painter.shutdown()
     super.invalidate()
   }
 
@@ -118,16 +122,20 @@ class WatcherModule(private val context: ReactApplicationContext) : NativeWatche
     val t = SystemClock.elapsedRealtime()
     val screen = (displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: 0) * 90
     p.turn = Lens.upright(lens.sensorTurn, screen, lens.front)
-    val face = find.find(p, t)
+    val face = find.find(p, t); val took = SystemClock.elapsedRealtime() - t
+    // Drawn on its own thread, so that showing the picture never slows down watching the driver.
     val view = FacePreviewView.current?.get()
-    if (view != null && t - previewAt > 80) { previewAt = t; view.show(p, face, lens.front) }
+    if (view != null && t - previewAt > 120 && drawing.compareAndSet(false, true)) {
+      previewAt = t
+      try { painter.execute { try { view.show(p, face, lens.front) } finally { drawing.set(false) } } } catch (e: RejectedExecutionException) { drawing.set(false) }
+    }
     pictureAt = SystemClock.elapsedRealtime()
     if (!watching) return
     emitOnFace(Arguments.createMap().apply {
       putDouble("t", t.toDouble()); putBoolean("face", face != null); putDouble("light", p.light())
       putDouble("earL", face?.earL ?: 0.0); putDouble("earR", face?.earR ?: 0.0)
       putDouble("mouth", face?.mouth ?: 0.0); putDouble("camYaw", face?.camYaw ?: 0.0)
-      putDouble("blink", face?.blink ?: 0.0); putDouble("lookDown", face?.lookDown ?: 0.0)
+      putDouble("blink", face?.blink ?: 0.0); putDouble("lookDown", face?.lookDown ?: 0.0); putDouble("took", took.toDouble())
       putArray("r", Arguments.createArray().apply { face?.r?.forEach { pushDouble(it) } })
     })
   }

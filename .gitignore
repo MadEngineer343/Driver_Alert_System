@@ -15,3 +15,6 @@ data/
 build/
 .gradle/
 .cxx/
+
+# Real people's readings, for tests on this laptop only
+*.local.test.ts

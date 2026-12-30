@@ -1,10 +1,10 @@
-// Copied from the simulator (reference/simulator/detector.js). Differences: the export, and sureShutS
-// (added after the first test on a real phone).
+// Copied from the simulator (reference/simulator/detector.js). Differences, all from tests on a real phone:
+// the export, sureShutS, a smaller openGap, and the face model's blink score as a second reading of the eyes.
 // Drowsiness decision rules. No camera, screen or browser code in here, only numbers in and a
 // decision out, so the same rules can be carried over to the hardware stage.
 //
 // Input, once per camera frame:
-//   { t, face, earL, earR, mouth, R, camYaw }   t in milliseconds
+//   { t, face, earL, earR, mouth, R, camYaw, blink }   t in milliseconds, blink optional
 //   R holds three directions as the camera sees them: the head's right, up and forward.
 // Every angle is measured against the driver's own upright position from the set-up step, so the
 // camera may sit to one side, above, below or turned.
@@ -15,7 +15,7 @@ const DEFAULTS = {
   unresponsiveS: 6.0,   // emergency actions
   perclosPct: 12,       // eyes closed for more than this share of the last minute: drowsy
   perclosWindowS: 60, perclosMinS: 30,
-  closedBelow: 0.35, openGap: 0.13, // 0 = this person's closed eye, 1 = their open eye
+  closedBelow: 0.35, openGap: 0.10, // 0 = this person's closed eye, 1 = their open eye
   closedTilted: 0.55,   // used once the head is tilted 30 degrees, where shut lids look a little open
   reopenS: 0.15,        // eyes must stay open this long to end a closure (ignores flicker)
   slowBlinkS: 0.5,
@@ -82,7 +82,9 @@ class DrowsinessDetector {
     const o = near ? near.open : (eyes.earL.open + eyes.earR.open) / 2;
     if (o < 0.12) return { ok: false, why: 'eyes' };
     const steep = Math.abs(camYaw) > this.s.eyeLostYaw - 12;
-    this.cal = { ...eyes, base, camYaw, measured, steep };
+    // The face model's blink score, used only if set-up showed that it tells this person's eyes apart.
+    const b = { open: median(open.map(f => f.blink ?? 0)), closed: median(late.map(f => f.blink ?? 0)) };
+    this.cal = { ...eyes, base, camYaw, measured, steep, blink: measured && b.closed - b.open > 0.3 ? b : null };
     this.reset();
     return { ok: true, measured, steep, camYaw };
   }
@@ -92,7 +94,10 @@ class DrowsinessDetector {
     const y = f.camYaw, one = k => (f[k] - this.cal[k].closed) / (this.cal[k].open - this.cal[k].closed);
     if (Math.abs(y) > this.s.eyeLostYaw) return null;
     const v = y > 15 ? one('earR') : y < -15 ? one('earL') : (one('earL') + one('earR')) / 2;
-    return Math.max(0, Math.min(1.2, v));
+    const fit = x => Math.max(0, Math.min(1.2, x)), b = this.cal.blink;
+    // Seen from the front, average it with the blink score. By eye height alone, lightly shut lids can
+    // measure just above closedBelow, and never count as shut.
+    return b && Math.abs(y) <= 15 && f.blink !== undefined ? (fit(v) + fit((b.closed - f.blink) / (b.closed - b.open))) / 2 : fit(v);
   }
 
   // Below this openness the eyes count as shut.

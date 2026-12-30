@@ -8,7 +8,7 @@ type Pose = { eye?: number; forward?: number; side?: number; yaw?: number; mouth
 const frame = (t: number, { eye = 1, forward = 0, side = 0, yaw = 0, mouth = 0, face = true }: Pose): Frame => {
   const F = forward * RAD, L = side * RAD, Y = yaw * RAD, ear = 0.1 + 0.24 * eye;
   return {
-    t, face, earL: ear, earR: ear, mouth, camYaw: yaw,
+    t, face, earL: ear, earR: ear, mouth, camYaw: yaw, took: 40,
     R: [[Math.cos(L), -Math.sin(L), 0], [Math.sin(L) * Math.cos(F), Math.cos(L) * Math.cos(F), Math.sin(F)], [Math.sin(Y), -Math.sin(F), Math.cos(Y) * Math.cos(F)]],
   };
 };
@@ -87,7 +87,7 @@ test('the test report explains a false alarm', () => {
   expect(d.log.view!.test!.results[0].passed).toBe(false);
   const report = d.m.report();
   expect(report).toMatch(/Set-up: earL 0\.340 open, 0\.100 shut/);
-  expect(report).toMatch(/Failed: Normal driving, 20 s, false alarm: microsleep\. 20\.0 pictures\/s, face lost 0%, light 120, eyes 20 lowest/);
+  expect(report).toMatch(/Failed: Normal driving, 20 s, false alarm: microsleep\. 20\.0 pictures\/s, 40 ms each, face lost 0%, light 120, eyes 20 lowest/);
   expect(report).toMatch(/seen shut 1\.2 s.*Before it: 100\/x\/x .*20\/x\/x/);
 });
 

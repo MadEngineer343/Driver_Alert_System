@@ -19,7 +19,7 @@ class Face(
   val earL: Double, val earR: Double, val mouth: Double, val camYaw: Double,
   /** Nine numbers: the head's right, up and forward directions, as the camera sees them. */
   val r: DoubleArray, val points: FloatArray,
-  /** The face model's own scores, 0 to 1, for tuning only. */
+  /** The face model's own scores, 0 to 1. */
   val blink: Double, val lookDown: Double,
 )
 
@@ -47,13 +47,14 @@ class FaceTracker(context: Context) {
   private fun look(w: Int, h: Int): Area {
     val last = area
     if (last != null && miss == 0) return last
+    // Every other try goes back to where the face was, because it usually turns up there again.
+    if (last != null && miss % 2 == 1) return Area(last.x, last.y, last.size * 1.5, if (miss % 4 == 1) last.a else 0.0)
     val big = max(w, h).toDouble(); val part = big * .55; val small = big * .36
     fun at(x: Double, y: Double, size: Double, a: Double = 0.0) = Area(w * x, h * y, size, a)
     val list = mutableListOf(at(.5, .5, big), at(.5, .5, part), at(.5, .5, small), at(.25, .5, part), at(.75, .5, part))
     for ((x, y) in SPOTS) list.add(at(x, y, small))
     list += listOf(at(.5, .5, big * .8, 40.0), at(.5, .5, big * .8, -40.0), at(.5, .5, big, 90.0), at(.5, .5, big, -90.0), at(.5, .5, big, 180.0))
-    if (last != null) list.addAll(0, listOf(Area(last.x, last.y, last.size * 1.5, last.a), Area(last.x, last.y, last.size * 1.5, 0.0)))
-    return list[(if (last != null) miss - 1 else miss) % list.size]
+    return list[(if (last != null) miss / 2 - 1 else miss) % list.size]
   }
 
   fun find(p: Picture, t: Long): Face? {

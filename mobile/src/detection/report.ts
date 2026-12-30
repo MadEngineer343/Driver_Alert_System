@@ -34,7 +34,7 @@ export class Report {
   endStep(name: string, passed: boolean, detail: string, alarmed: boolean) {
     const a = this.step, seconds = a.length > 1 ? (a[a.length - 1].t - a[0].t) / 1000 : 0;
     const open = a.map(s => s.o.openness).filter((v): v is number => v !== null);
-    this.lines.push(`${passed ? 'Passed' : 'Failed'}: ${name}, ${detail}. ${seconds ? ((a.length - 1) / seconds).toFixed(1) : '?'} pictures/s, face lost ${pct(1 - mean(a.map(s => +s.f.face)))}%, `
+    this.lines.push(`${passed ? 'Passed' : 'Failed'}: ${name}, ${detail}. ${seconds ? ((a.length - 1) / seconds).toFixed(1) : '?'} pictures/s, ${Math.round(mean(a.map(s => s.f.took ?? NaN)))} ms each, face lost ${pct(1 - mean(a.map(s => +s.f.face)))}%, `
       + `light ${Math.round(mean(a.map(s => s.light)))}, eyes ${open.length ? `${pct(Math.min(...open))} lowest, ${pct(middle(open))} usual` : 'not seen'}.${alarmed ? ` ${this.moment()}` : ''}`);
   }
 
