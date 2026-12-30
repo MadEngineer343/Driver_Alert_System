@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Driver drowsiness simulator</title>
+<meta name="claude:search" content="A drowsiness detection simulator that runs in a phone or laptop browser. It watches the person through the front camera, measures eyelid closure, yawns, neck tilt forward and sideways, and head direction, and raises stepped alarms for drowsy, microsleep and asleep. A large status panel changes from green-blue to yellow to red. Includes a demo face, a guided self-test, simulated phone, GPS and water-spray actions, and an event log.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1a1b);--ink:light-dark(#10211f,#e8f1ef);--soft:light-dark(#50625f,#a3b7b3);--line:light-dark(#cfdad7,#2a4141);--panel:light-dark(#edf3f1,#132728);--accent:light-dark(#0c4f52,#7fd0c8);--on:light-dark(#fff,#0b1a1b);--red:light-dark(#c4121a,#ff7a76)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,p,ol,dl,dd{margin:0}h1{font-size:18px;font-weight:600}h2{font-size:26px;line-height:1.15;font-weight:600;margin-bottom:6px}
+.in{max-width:1240px;margin:auto;padding-inline:max(16px,3vw)}
+button,select{font-family:inherit;font-size:16px;font-weight:600;line-height:1.2;min-height:44px;border-radius:6px;padding:8px 18px;border:2px solid currentColor;background:transparent;color:inherit;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid #ffc61a;outline-offset:2px}
+.main{background:var(--fg);color:var(--sbg);border-color:var(--fg)}
+#stage{--sbg:#0c4f52;--fg:#fff;background:var(--sbg);color:var(--fg);padding-block:16px 22px;transition:background .15s}
+#stage[data-l="1"]{--sbg:#ffc61a;--fg:#17211f}#stage[data-l="2"],#stage[data-l="3"],#stage[data-l="4"]{--sbg:#c4121a}
+#stage header{display:flex;flex-wrap:wrap;gap:6px 20px;justify-content:space-between;align-items:center;margin-bottom:12px}
+#mode{font-weight:500}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:stretch}
+#view{position:relative;aspect-ratio:4/3;background:#071f21;border-radius:8px;overflow:hidden}
+#view video,#view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#view video,#over{transform:scaleX(-1)}#view.back #over,#view.back video{transform:none}#note{position:absolute;inset:auto 0 0;background:#000b;color:#fff;padding:10px 14px;font-weight:500}#note:empty{display:none}
+.say{display:flex;flex-direction:column;gap:14px}
+#word{font-size:clamp(42px,6.2vw,76px);line-height:1;font-weight:700}#sub{font-size:19px;min-height:3em}
+.track{position:relative;height:16px;border:2px solid var(--fg);border-radius:4px}#fill{height:100%;width:0;background:var(--fg)}
+.marks{position:relative;height:22px;font-size:14px;margin-top:4px}.marks span{position:absolute;transform:translateX(-50%);white-space:nowrap}.marks span:last-child{transform:translateX(-100%)}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:auto}.nums dt{font-size:14px;line-height:1.25}.nums dd{font-size:28px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
+.nums div{display:flex;flex-direction:column-reverse;justify-content:flex-end}
+.row{display:flex;flex-wrap:wrap;gap:10px}.row button{flex:none}
+section{padding-block:clamp(26px,4vw,46px)}.pan{background:var(--panel)}
+#line{display:block;width:100%;height:120px;margin-top:10px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,56px)}
+.soft{color:var(--soft)}.acts{list-style:none;padding:0;margin-top:14px}
+.acts li,#res li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;padding:11px 0;border-top:1px solid var(--line)}
+.acts b,#res b{font-weight:600}.acts i{font-style:normal;font-weight:600;color:var(--soft)}.acts .on i{color:var(--red)}.acts p{grid-column:1/-1;font-size:15px;color:var(--soft);overflow-wrap:anywhere}
+#res{list-style:none;padding:0;margin-top:14px}#res i{font-style:normal;font-weight:600}#res .bad{color:var(--red)}
+#step{font-size:22px;font-weight:600;margin-block:14px;min-height:2.8em;line-height:1.35}
+.set{display:grid;gap:16px;margin-top:14px}.set label{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}.set input[type=range]{grid-column:1/-1;width:100%;height:28px;accent-color:var(--accent)}.set input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}.set output{font-weight:600}
+.set select{max-width:62vw;text-overflow:ellipsis;background:var(--bg);border:1px solid var(--soft);font-weight:500}
+table{width:100%;border-collapse:collapse;margin-top:12px;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:8px 12px 8px 0;border-top:1px solid var(--line);vertical-align:top}th{font-weight:600;border:0}
+.head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+a{color:var(--accent)}[hidden]{display:none!important}
+#view.tall{aspect-ratio:1/1}
+@media(max-width:760px){#stage{padding-block:10px 16px}#stage header{margin-bottom:8px}#view{max-height:44svh;width:100%}#view.tall{max-height:46svh}.say{gap:10px}#sub{font-size:17px}.grid,.two{grid-template-columns:minmax(0,1fr)}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}#sub{min-height:0}}
+@media(prefers-reduced-motion:reduce){#stage{transition:none}}
+</style></head><body>
+
+<div id="stage" data-l="0"><div class="in">
+  <header><h1>Driver drowsiness simulator</h1><span id="mode">Demo face, not you</span></header>
+  <div class="grid">
+    <div id="view"><video id="cam" playsinline muted hidden></video><canvas id="over" width="640" height="480"></canvas><canvas id="demo" width="640" height="480"></canvas><div id="note" role="status"></div></div>
+    <div class="say">
+      <div aria-live="polite"><p id="word">Awake</p></div>
+      <p id="sub">This is a drawn face acting out a tired driver. Start your camera to test yourself.</p>
+      <div><div class="track"><div id="fill"></div></div><div class="marks" id="marks"></div></div>
+      <div class="row"><button class="main" id="start">Start my camera</button><button id="recal" hidden>Set up again</button><button id="demoB">Pause demo</button><button id="sound" aria-pressed="true">Sound on</button></div>
+      <dl class="nums">
+        <div><dt>Eyes open</dt><dd id="nEye">–</dd></div>
+        <div><dt>Eyes shut, last minute</dt><dd id="nPer">–</dd></div>
+        <div><dt>Head forward</dt><dd id="nFwd">–</dd></div>
+        <div><dt>Head sideways</dt><dd id="nSide">–</dd></div>
+      </dl>
+    </div>
+  </div>
+</div></div>
+
+<section><div class="in"><h2>Your eyelids over the last minute</h2><p class="soft">High is open, low is shut. Red bands are alarms, yellow bands are cautions.</p><canvas id="line" role="img" aria-label="Eye opening over the last 60 seconds"></canvas></div></section>
+
+<section class="pan"><div class="in two">
+  <div><h2>Guided test</h2><p>About 2 minutes. A voice tells you when to close your eyes, tilt or turn your head and yawn, and each result is marked. Do this sitting still, never while driving. Stand the phone at eye level.</p>
+    <p id="step">Start your camera first, then run the test.</p>
+    <div class="row"><button id="test" disabled>Run guided test</button><button id="stopT" hidden>Stop test</button></div><ol id="res"></ol></div>
+  <div class="web"><h2>What the vehicle unit would do</h2><p>Simulated. Nothing is sent and no real location is used.</p><ul class="acts" id="acts"></ul></div>
+</div></section>
+
+<section><div class="in two">
+  <div><h2>Settings</h2><div class="set" id="set">
+    <label id="camRow" hidden>Camera <select id="camera"></select></label>
+    <label>Head tilt counts from <output id="oTilt"></output><input type="range" id="tilt" min="15" max="35" step="1"></label>
+    <label>Pretend vehicle speed <output id="oSpeed"></output><input type="range" id="speed" min="0" max="120" step="5"></label>
+    <p class="soft" id="spNote"></p>
+    <label>Microsleep alarm after eyes shut for <output id="oMicro"></output><input type="range" id="micro" min="0.8" max="2" step="0.1"></label>
+    <label>Drowsy when eyes are shut for more than <output id="oPer"></output><input type="range" id="per" min="6" max="25" step="1"></label>
+    <label class="web">Water spray starts at <select id="spray"><option value="2">Microsleep</option><option value="3">Asleep (3 s)</option></select></label>
+    <label>Spoken warnings <input type="checkbox" id="voice"></label>
+    <div class="row"><button id="rest">I have rested, clear drowsiness</button></div></div></div>
+  <div><div class="head"><h2>Event log</h2><button id="csv">Save log</button></div>
+    <table><thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead><tbody id="log"></tbody></table><p class="soft" id="empty">Nothing yet.</p></div>
+</div></section>
+
+<section class="pan"><div class="in two">
+  <div><h2>How it decides</h2><p>Google's open-source MediaPipe face tracking finds 478 points on the face. The program measures how far the eyelids are apart, and how far your neck leans forward or sideways, compared with your own open eyes, closed eyes and upright position from the set-up step. It tracks the face but does not recognise who you are.</p></div>
+  <div><h2>Limits</h2><p>This is a test program, not a safety device. Dark rooms, sunglasses and a camera far below eye level make it less reliable. It works best with the phone within 45° of straight ahead of you. Looking down can look like closed eyes. The video stays on this device and is never recorded. Checking stops if you leave this screen.</p></div>
+</div></section>
+
+<script src="vendor/vision.js"></script>
+<script src="vendor/vision_wasm_internal.js"></script>
+<script src="features.js"></script>
+<script src="detector.js"></script>
+<script src="app.js"></script>
+</body></html>

@@ -1,0 +1,17 @@
+# Downloaded tools
+tools/*
+!tools/env.ps1
+node_modules/
+
+# Trip records, settings and signing keys
+data/
+.env
+*.jks
+*.keystore
+*.p12
+
+# Built files
+*.apk
+build/
+.gradle/
+.cxx/
