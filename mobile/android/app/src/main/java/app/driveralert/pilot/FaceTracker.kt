@@ -19,6 +19,8 @@ class Face(
   val earL: Double, val earR: Double, val mouth: Double, val camYaw: Double,
   /** Nine numbers: the head's right, up and forward directions, as the camera sees them. */
   val r: DoubleArray, val points: FloatArray,
+  /** The face model's own scores, 0 to 1, for tuning only. */
+  val blink: Double, val lookDown: Double,
 )
 
 /**
@@ -32,7 +34,7 @@ class FaceTracker(context: Context) {
     context,
     FaceLandmarker.FaceLandmarkerOptions.builder()
       .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").setDelegate(Delegate.CPU).build())
-      .setRunningMode(RunningMode.VIDEO).setNumFaces(1).setOutputFacialTransformationMatrixes(true).build(),
+      .setRunningMode(RunningMode.VIDEO).setNumFaces(1).setOutputFacialTransformationMatrixes(true).setOutputFaceBlendshapes(true).build(),
   )
   private val pixels = IntArray(SIDE * SIDE)
   private val cut = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
@@ -89,7 +91,12 @@ class FaceTracker(context: Context) {
       val x = a * cos + b * sin; val y = -a * sin + b * cos; val n = Math.sqrt(x * x + y * y + c * c)
       out[j * 3] = x / n; out[j * 3 + 1] = y / n; out[j * 3 + 2] = c / n
     }
-    return Face(ear(LEFT), ear(RIGHT), gap(13, 14) / gap(78, 308).coerceAtLeast(1e-6), Math.toDegrees(atan2(out[6], out[8])), out, points)
+    val scores = found.faceBlendshapes().orElse(null)?.firstOrNull()
+    fun score(name: String) = scores?.filter { it.categoryName().startsWith(name) }?.map { it.score().toDouble() }?.average()?.takeIf { it.isFinite() } ?: 0.0
+    return Face(
+      ear(LEFT), ear(RIGHT), gap(13, 14) / gap(78, 308).coerceAtLeast(1e-6), Math.toDegrees(atan2(out[6], out[8])), out, points,
+      score("eyeBlink"), score("eyeLookDown"),
+    )
   }
 
   companion object {

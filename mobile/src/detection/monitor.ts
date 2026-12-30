@@ -1,5 +1,6 @@
 import type { Cause, Decision, Frame } from './detector';
 import { DrowsinessDetector } from './detector';
+import { Report } from './report';
 
 // Turns pictures into what the driver sees and hears. Runs on the pictures' own clock and touches no
 // phone features, so every path can be tested on a laptop.
@@ -49,13 +50,15 @@ const detail = (o: Decision) =>
 
 type Step = { name: string; say: string; limit: number; quiet?: true; check(o: Decision): string | false };
 const loud = (o: Decision) => o.level >= 2;
+// Lids look lower when the chin drops, so the eye rule may answer before the tilt rule. Say which one it was.
+const why = (o: Decision) => (o.cause === 'headfallen' ? '' : ', because the eyes looked shut');
 const eyes = (n: number): Step => ({ name: `Eyes closed, ${n} of 3`, say: 'Close your eyes and keep them closed until the alarm.', limit: 9, check: o => loud(o) && `alarm after ${o.closedFor.toFixed(1)} s shut` });
 const away = (side: string): Step => ({ name: `Look ${side}`, say: `Turn your head to the ${side} and hold it until the chime.`, limit: 10, check: o => o.cause === 'distracted' && `alert after ${o.awayFor.toFixed(1)} s away` });
 export const TEST_STEPS: Step[] = [
   { name: 'Normal driving, 20 s', say: 'Look ahead and blink normally for 20 seconds.', limit: 20, quiet: true, check: o => (loud(o) || o.cause === 'distracted' || o.cause === 'tilt') && WORDS[o.cause][0].toLowerCase() },
   eyes(1), eyes(2), eyes(3), away('left'), away('right'),
-  { name: 'Head forward', say: 'Drop your chin towards your chest and hold it until the loud alarm.', limit: 9, check: o => loud(o) && `alarm at ${Math.round(o.forward)}°` },
-  { name: 'Head sideways', say: 'Tilt your head towards one shoulder and hold it until the loud alarm.', limit: 9, check: o => loud(o) && `alarm at ${Math.round(Math.abs(o.side))}°` },
+  { name: 'Head forward', say: 'Drop your chin towards your chest and hold it until the loud alarm.', limit: 9, check: o => loud(o) && `alarm at ${Math.round(o.forward)}°${why(o)}` },
+  { name: 'Head sideways', say: 'Tilt your head towards one shoulder and hold it until the loud alarm.', limit: 9, check: o => loud(o) && `alarm at ${Math.round(Math.abs(o.side))}°${why(o)}` },
   { name: 'Yawn', say: 'Open your mouth wide, like a long yawn, for 3 seconds.', limit: 9, check: o => o.events.includes('yawn') && 'yawn counted' },
 ];
 
@@ -67,6 +70,7 @@ const RETRY = {
 
 export class Monitor {
   private det = new DrowsinessDetector();
+  private notes = new Report();
   private setup: { stage: 'settle' | 'open' | 'shutting' | 'closed' | 'result'; at: number; open: Frame[]; closed: Frame[]; ok: boolean } | null = null;
   private title = ''; private text = ''; private note = '';
   private test: { i: number; stage: 'lead' | 'watch' | 'rest'; at: number; told: boolean; results: TestResult[]; step: string; running: boolean } | null = null;
@@ -78,7 +82,8 @@ export class Monitor {
 
   settings(p: Preferences) { this.prefs = p; this.det.s.microsleepS = p.microsleepS; this.det.s.tilt = p.tilt; }
   setUpAgain() { this.det.cal = null; this.test = null; this.setup = { stage: 'settle', at: -1, open: [], closed: [], ok: false }; }
-  startTest() { if (!this.setup) this.test = { i: 0, stage: 'lead', at: -1, told: false, results: [], step: '', running: true }; }
+  report() { return this.notes.text(`Eye alarm ${this.prefs.microsleepS} s, tilt ${this.prefs.tilt}°.`); }
+  startTest() { this.notes.startTest(); if (!this.setup) this.test = { i: 0, stage: 'lead', at: -1, told: false, results: [], step: '', running: true }; }
   stopTest() { if (this.test?.running) { this.test.running = false; this.test.step = 'Test stopped.'; } }
 
   frame(f: Frame, light: number) {
@@ -86,6 +91,7 @@ export class Monitor {
     if (this.setup) { this.out.alarm(0); this.runSetup(f); this.show(f.t, null); return; }
     const o = this.det.update(f, this.test?.running ? 60 : this.prefs.speed);
     this.react(o);
+    this.notes.frame(f, o, light, !!this.test?.running);
     if (this.test?.running) this.runTest(o);
     this.show(f.t, o);
   }
@@ -110,6 +116,7 @@ export class Monitor {
       if (passed >= 2.5) {
         to('result'); this.out.chime();
         const r = this.det.calibrate(s.open, s.closed); s.ok = r.ok;
+        this.notes.setUp(s.open, s.closed, this.det.cal);
         if (r.ok) {
           this.title = 'Ready';
           this.text = r.measured ? 'Set-up done.' : 'Set-up done, but your closed eyes were not seen. Press “Set up again” for better results.';
@@ -150,11 +157,12 @@ export class Monitor {
   private runTest(o: Decision) {
     const t = this.test!, step = TEST_STEPS[t.i], passed = (o.t - t.at) / 1000;
     if (t.at < 0) { if (t.i === 0) this.det.reset(); t.at = o.t; t.stage = 'lead'; t.told = false; t.step = step.say; this.out.speak(step.say); return; }
-    if (t.stage === 'lead') { if (passed >= (step.quiet ? 3 : 1.2)) { t.stage = 'watch'; t.at = o.t; } return; }
+    if (t.stage === 'lead') { if (passed >= (step.quiet ? 3 : 1.2)) { t.stage = 'watch'; t.at = o.t; this.notes.startStep(); } return; }
     if (t.stage === 'watch') {
       const hit = step.check(o);
       if (!hit && passed < step.limit) return;
       t.results.push({ name: step.name, passed: step.quiet ? !hit : !!hit, detail: step.quiet ? (hit ? `false alarm: ${hit}` : 'no false alarm') : hit || 'no alert' });
+      const r = t.results[t.results.length - 1]; this.notes.endStep(r.name, r.passed, r.detail, !!hit);
       t.stage = 'rest'; t.at = o.t; t.step = 'Good. Open your eyes, sit upright and look ahead.';
       if (!step.quiet) return;
     }

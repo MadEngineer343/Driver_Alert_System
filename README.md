@@ -38,7 +38,7 @@ GitHub runs the tests on every change to `main` (`.github/workflows/tests.yml`),
 | Folder | Contents |
 |---|---|
 | `mobile` | Phone app. React Native, with Kotlin and Java for the camera, face tracking and alarm |
-| `mobile/src/detection` | `detector.js` holds the decision rules from the simulator, unchanged. `monitor.ts` turns decisions into alarms, voice and the guided test |
+| `mobile/src/detection` | `detector.js` holds the decision rules from the simulator, with the differences listed at its top. `monitor.ts` turns decisions into alarms, voice and the guided test. `report.ts` writes the test report that *Share test report* sends |
 | `backend` | Node.js server (Express), MongoDB records and the dashboard |
 | `data` | The database files. Delete nothing here unless you want to lose the history |
 | `reference` | The earlier simulator and Android app, for comparison |

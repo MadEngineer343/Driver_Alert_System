@@ -1,4 +1,5 @@
-// Copied from the simulator (reference/simulator/detector.js); only the export differs.
+// Copied from the simulator (reference/simulator/detector.js). Differences: the export, and sureShutS
+// (added after the first test on a real phone).
 // Drowsiness decision rules. No camera, screen or browser code in here, only numbers in and a
 // decision out, so the same rules can be carried over to the hardware stage.
 //
@@ -19,6 +20,8 @@ const DEFAULTS = {
   reopenS: 0.15,        // eyes must stay open this long to end a closure (ignores flicker)
   slowBlinkS: 0.5,
   headDownExtraS: 1.0,  // head already down when the eyes closed: may be a glance down, so wait longer
+  sureShutS: 0.4,       // if the face vanished before the eyes were seen shut this long, it may have been
+  unsureExtraS: 1.0,    // only a blink while the phone lost the face, so wait longer
   tilt: 20,             // neck tilted this far forward or sideways, in degrees
   tiltBack: 28,
   tiltWarnS: 1.5,       // first a short warning, so that a brief lean or glance stays quiet
@@ -56,7 +59,7 @@ class DrowsinessDetector {
     this.clearTimers();
   }
   clearTimers() {
-    this.closedAt = null; this.openAt = null; this.down = false; this.mouthAt = null; this.yawned = false;
+    this.closedAt = null; this.openAt = null; this.down = false; this.seenShut = 0; this.hidden = false; this.mouthAt = null; this.yawned = false;
     this.awayAt = null; this.backAt = null; this.lostAt = null; this.openness = 1; this.last = null;
     this.tiltAt = null; this.upAt = null; this.tiltDir = ''; this.nodAt = null; this.nodShut = 0; this.head = { forward: 0, side: 0, yaw: 0 };
   }
@@ -98,6 +101,9 @@ class DrowsinessDetector {
     return s.closedBelow + (s.closedTilted - s.closedBelow) * Math.max(0, Math.min(1, lean / 30));
   }
 
+  // Extra seconds to wait when the face vanished before the closure had lasted longer than a blink.
+  unsure() { return this.hidden && this.seenShut < this.s.sureShutS ? this.s.unsureExtraS : 0; }
+
   update(f, speed) {
     const s = this.s, t = f.t, events = [];
     if (this.last !== null && t - this.last > s.maxGapS * 1000) { this.clearTimers(); this.hist = []; events.push('gap'); }
@@ -122,7 +128,9 @@ class DrowsinessDetector {
     const shut = eyesSeen ? this.openness < this.shutBelow() + (this.closedAt === null ? 0 : s.openGap) : this.closedAt !== null;
     if (shut) {
       this.openAt = null;
-      if (this.closedAt === null) { this.closedAt = t; this.down = false; }
+      if (this.closedAt === null) { this.closedAt = t; this.down = false; this.seenShut = 0; this.hidden = false; }
+      else if (!eyesSeen) this.hidden = true;
+      else this.seenShut += dt;
       // Lids also lower when looking down. If the head dropped at the same moment, treat it as
       // head down first, and as sleep only if it lasts.
       if (eyesSeen && since(this.closedAt) < 0.5 && forward > s.tilt * .8) this.down = true;
@@ -130,7 +138,7 @@ class DrowsinessDetector {
       if (this.openAt === null) this.openAt = t;
       if (since(this.openAt) >= s.reopenS) {
         const d = (this.openAt - this.closedAt) / 1000;
-        if (d >= (this.down ? s.sleepS : s.microsleepS)) { this.micro.push(t); events.push('closureEnd'); }
+        if (d >= (this.down ? s.sleepS : s.microsleepS + this.unsure())) { this.micro.push(t); events.push('closureEnd'); }
         else if (d >= s.slowBlinkS && !this.down) this.slow.push(t);
         this.lastClosure = d; this.closedAt = null; this.openAt = null;
       }
@@ -198,13 +206,13 @@ class DrowsinessDetector {
     if (reasons.length) { level = 1; cause = 'drowsy'; }
     if (awayFor >= awayLimit) { level = 1; cause = 'distracted'; }
     if (tiltFor >= s.tiltWarnS) { level = 1; cause = 'tilt'; }
-    if (closedFor >= s.microsleepS + (this.down ? s.headDownExtraS : 0)) { level = 2; cause = this.down ? 'headdown' : 'microsleep'; }
+    if (closedFor >= s.microsleepS + (this.down ? s.headDownExtraS : this.unsure())) { level = 2; cause = this.down ? 'headdown' : 'microsleep'; }
     if (tiltFor >= s.tiltAlarmS) { level = 3; cause = 'headfallen'; }
     if (closedFor >= s.sleepS) { level = 3; cause = 'asleep'; }
     if (closedFor >= s.unresponsiveS || (tiltFor >= s.unresponsiveS && closedFor >= s.sleepS)) { level = 4; cause = 'unresponsive'; }
 
     return {
-      t, level, cause, reasons, events, face: f.face, eyesSeen, openness: eyesSeen ? this.openness : null, shut, closedFor,
+      t, level, cause, reasons, events, face: f.face, eyesSeen, openness: eyesSeen ? this.openness : null, shut, closedFor, seenShut: this.seenShut,
       perclos, watched: seen, yawns: this.yawns.length, nods: this.nods.length, microsleeps: this.micro.length, slowBlinks: this.slow.length,
       forward, side, yaw, tiltFor, tiltDir: this.tiltDir, awayFor, awayLimit, mouth: f.mouth || 0
     };

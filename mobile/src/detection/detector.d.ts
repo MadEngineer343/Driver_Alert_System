@@ -1,9 +1,10 @@
-export type Frame = { t: number; face: boolean; earL: number; earR: number; mouth: number; camYaw: number; R: number[][] };
+export type Frame = { t: number; face: boolean; earL: number; earR: number; mouth: number; camYaw: number; R: number[][]; blink?: number; lookDown?: number };
+type Eye = { open: number; closed: number; gap: number };
 export type Cause = 'awake' | 'noface' | 'drowsy' | 'distracted' | 'headdown' | 'tilt' | 'headfallen' | 'microsleep' | 'asleep' | 'unresponsive';
 export type Decision = {
   t: number; level: 0 | 1 | 2 | 3 | 4; cause: Cause; reasons: ('perclos' | 'nods' | 'yawns' | 'microsleeps')[];
   events: ('gap' | 'closureEnd' | 'nod' | 'yawn')[]; face: boolean; eyesSeen: boolean; openness: number | null; shut: boolean;
-  closedFor: number; perclos: number | null; watched: number; yawns: number; nods: number; microsleeps: number;
+  closedFor: number; seenShut: number; perclos: number | null; watched: number; yawns: number; nods: number; microsleeps: number;
   forward: number; side: number; yaw: number; tiltFor: number; tiltDir: '' | 'forward' | 'back' | 'left' | 'right'; awayFor: number;
 };
 export type Settings = { microsleepS: number; perclosPct: number; tilt: number; perclosMinS: number };
@@ -11,7 +12,7 @@ export type Calibration = { ok: true; measured: boolean; steep: boolean } | { ok
 export class DrowsinessDetector {
   constructor(settings?: Partial<Settings>);
   s: Settings;
-  cal: unknown;
+  cal: { earL: Eye; earR: Eye; camYaw: number } | null;
   lastClosure: number;
   reset(): void;
   calibrate(open: Frame[], closed: Frame[]): Calibration;

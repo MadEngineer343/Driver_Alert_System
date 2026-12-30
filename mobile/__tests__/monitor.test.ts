@@ -70,6 +70,27 @@ test('a blink, a short lean and a mirror glance stay quiet', () => {
   expect(d.log.alarms).toEqual([]); expect(d.log.events).toEqual([]);
 });
 
+test('a blink just as the face is lost waits a second longer, and a real closure does not', () => {
+  const blink = driver(); blink.setUp(); // the phone loses the face for 1.5 s in the middle of a blink
+  blink.act(0.15, { eye: 0 }); blink.act(1.5, { face: false }); blink.act(3);
+  expect(blink.log.alarms).toEqual([]); expect(blink.log.events).toEqual([]);
+  const gone = driver(); gone.setUp(); // the face never comes back: still loud, one second later than usual
+  expect(firstAlarm(gone.log, (gone.act(0.15, { eye: 0 }), gone.act(4, { face: false })), 2)).toBeLessThanOrEqual(2.2);
+  const slump = driver(); slump.setUp(); // eyes seen shut for half a second, then the head drops out of view
+  const start = slump.act(0.5, { eye: 0 }); slump.act(2, { face: false });
+  expect(firstAlarm(slump.log, start, 2)).toBeCloseTo(1.25, 1);
+});
+
+test('the test report explains a false alarm', () => {
+  const d = driver(); d.setUp(); d.m.startTest();
+  let n = 0; d.act(8, () => ({ eye: ++n > 100 ? 0.2 : 1 })); // lids low from 5 s on
+  expect(d.log.view!.test!.results[0].passed).toBe(false);
+  const report = d.m.report();
+  expect(report).toMatch(/Set-up: earL 0\.340 open, 0\.100 shut/);
+  expect(report).toMatch(/Failed: Normal driving, 20 s, false alarm: microsleep\. 20\.0 pictures\/s, face lost 0%, light 120, eyes 20 lowest/);
+  expect(report).toMatch(/seen shut 1\.2 s.*Before it: 100\/x\/x .*20\/x\/x/);
+});
+
 test('a covered camera is announced once', () => {
   const d = driver(); d.setUp(); d.act(2, { face: false }, 3);
   expect(d.log.events.filter(e => e.type === 'camera')).toHaveLength(1);

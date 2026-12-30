@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, PermissionsAndroid, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View as Box } from 'react-native';
+import { AppState, BackHandler, PermissionsAndroid, Platform, Pressable, ScrollView, Share, StatusBar, StyleSheet, Switch, Text, TextInput, View as Box } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { Preferences, View } from './detection/monitor';
 import { Monitor } from './detection/monitor';
@@ -68,6 +68,12 @@ export default function App() {
     return () => back.remove();
   }, [screen, stop]);
 
+  // Android's own share menu: the person chooses where the report goes, or cancels.
+  const share = () => {
+    const m = Platform.constants as { Model?: string }, lens = lenses.find(l => l.key === prefs.lens) ?? lenses[0];
+    if (monitor.current) Share.share({ message: `${monitor.current.report()}\nPhone: ${m.Model ?? '?'}, Android API ${Platform.Version}. Camera: ${lens?.label ?? '?'}. App 0.3` }).catch(() => {});
+  };
+
   const start = async () => {
     const mine = ++attempt.current;
     setMessage(''); setStarting(true);
@@ -94,7 +100,7 @@ export default function App() {
       <StatusBar barStyle="light-content" />
       <SafeAreaView style={s.page}>
         {screen === 'trip' ? (
-          <TripScreen view={view} onStop={() => stop()} onSetup={() => monitor.current?.setUpAgain()}
+          <TripScreen view={view} onStop={() => stop()} onSetup={() => monitor.current?.setUpAgain()} onShare={share}
             onTest={() => (view?.test?.running ? monitor.current?.stopTest() : monitor.current?.startTest())} />
         ) : screen === 'settings' ? (
           <SettingsScreen prefs={prefs} change={change} lenses={lenses} sync={sync} paired={paired} onBack={() => setScreen('home')}
@@ -116,7 +122,7 @@ export default function App() {
   );
 }
 
-function TripScreen({ view, onStop, onSetup, onTest }: { view: View | null; onStop(): void; onSetup(): void; onTest(): void }) {
+function TripScreen({ view, onStop, onSetup, onTest, onShare }: { view: View | null; onStop(): void; onSetup(): void; onTest(): void; onShare(): void }) {
   const level = view?.level ?? 0, setup = view?.phase !== 'watching';
   const number = (v: number | null | undefined, unit: string) => (v == null ? '–' : `${Math.round(v)}${unit}`);
   return (
@@ -137,6 +143,7 @@ function TripScreen({ view, onStop, onSetup, onTest }: { view: View | null; onSt
         {view?.test && <Box>
           <Text style={s.body}>{view.test.step}</Text>
           {view.test.results.map(r => <Text key={r.name} style={s.small}>{r.passed ? 'Passed' : 'Failed'}: {r.name}, {r.detail}</Text>)}
+          {!view.test.running && view.test.results.length > 0 && <Button label="Share test report" onPress={onShare} />}
         </Box>}
         <Box style={s.row}>
           <Button label={view?.test?.running ? 'Stop test' : 'Run guided test'} quiet disabled={setup} onPress={onTest} />
@@ -210,7 +217,7 @@ const s = StyleSheet.create({
   h1: { color: INK, fontSize: 34, fontWeight: '700' }, h2: { color: INK, fontSize: 20, fontWeight: '600', marginTop: 16 },
   body: { color: INK, fontSize: 17, lineHeight: 24 }, small: { color: SOFT, fontSize: 14, lineHeight: 20 }, dark: { color: '#1c1512' },
   caution: { color: SIGN, fontSize: 16, lineHeight: 23 }, message: { color: SIGN, fontSize: 15, lineHeight: 21 },
-  preview: { flex: 1, backgroundColor: '#000' },
+  preview: { flexGrow: 1, flexShrink: 0, flexBasis: '30%', backgroundColor: '#000' },
   band: { padding: 16, minHeight: 116, backgroundColor: '#0c4f52' }, warn: { backgroundColor: SIGN }, alarm: { backgroundColor: '#b3202a' },
   word: { color: INK, fontSize: 32, fontWeight: '700' },
   row: { flexDirection: 'row', gap: 12, flexWrap: 'wrap' }, line: { flexDirection: 'row', alignItems: 'center', gap: 10 },

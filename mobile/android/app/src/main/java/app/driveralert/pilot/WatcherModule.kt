@@ -127,6 +127,7 @@ class WatcherModule(private val context: ReactApplicationContext) : NativeWatche
       putDouble("t", t.toDouble()); putBoolean("face", face != null); putDouble("light", p.light())
       putDouble("earL", face?.earL ?: 0.0); putDouble("earR", face?.earR ?: 0.0)
       putDouble("mouth", face?.mouth ?: 0.0); putDouble("camYaw", face?.camYaw ?: 0.0)
+      putDouble("blink", face?.blink ?: 0.0); putDouble("lookDown", face?.lookDown ?: 0.0)
       putArray("r", Arguments.createArray().apply { face?.r?.forEach { pushDouble(it) } })
     })
   }
