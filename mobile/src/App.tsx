@@ -71,7 +71,7 @@ export default function App() {
   // Android's own share menu: the person chooses where the report goes, or cancels.
   const share = () => {
     const m = Platform.constants as { Model?: string }, lens = lenses.find(l => l.key === prefs.lens) ?? lenses[0];
-    if (monitor.current) Share.share({ message: `${monitor.current.report()}\nPhone: ${m.Model ?? '?'}, Android API ${Platform.Version}. Camera: ${lens?.label ?? '?'}. All cameras: ${lenses.map(l => l.label).join('; ')}. App 0.4` }).catch(() => {});
+    if (monitor.current) Share.share({ message: `${monitor.current.report()}\nPhone: ${m.Model ?? '?'}, Android API ${Platform.Version}. Camera: ${lens?.label ?? '?'}. All cameras: ${lenses.map(l => l.label).join('; ')}. App 0.5` }).catch(() => {});
   };
 
   const start = async () => {

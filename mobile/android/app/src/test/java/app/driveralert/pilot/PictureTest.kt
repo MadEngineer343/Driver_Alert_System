@@ -83,6 +83,7 @@ class PictureTest {
 
   @Test fun lensAnglesAndTurns() {
     assertEquals(90.0, Lens.angle(2.0, 1.0, 1.0), .01)
+    assertEquals(Lens.angle(2.0, 1.0, .6), Lens.widen(90.0, .6), .01)
     assertEquals(270, Lens.upright(270, 0, true)); assertEquals(0, Lens.upright(90, 90, false))
   }
 }

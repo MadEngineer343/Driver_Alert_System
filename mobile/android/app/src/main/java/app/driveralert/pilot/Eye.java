@@ -20,6 +20,7 @@ import android.util.Range;
 import android.util.Size;
 import android.util.SizeF;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -38,6 +39,7 @@ final class Eye {
     private ImageReader reader;
     private int opening; // changes each time, so that late answers from an old camera are ignored
     private long lastMs;
+    private List<String> unlisted; // looked for once
     volatile String error = "";
     volatile Lens lens;
 
@@ -69,17 +71,45 @@ final class Eye {
         return false;
     }
 
+    /** Some makers leave the ultra-wide camera out of the list but still let an app open it by its number. */
+    private List<String> unlisted(List<String> listed) {
+        List<String> found = new ArrayList<>();
+        for (int n = 0; n < 64; n++) {
+            String id = String.valueOf(n);
+            if (listed.contains(id)) continue;
+            try { if (manager.getCameraCharacteristics(id) != null) found.add(id); } catch (Exception ignored) { } // no such camera
+        }
+        return found;
+    }
+
+    /** The view when a camera can zoom out past its normal lens, or null. */
+    private static Lens zoomedOut(CameraCharacteristics c, String id, Lens normal) {
+        if (Build.VERSION.SDK_INT < 30 || normal.diagonal <= 0) return null;
+        Range<Float> z = c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+        if (z == null || z.getLower() >= 0.95f || z.getLower() <= 0) return null;
+        Lens l = new Lens();
+        l.id = id; l.front = normal.front; l.sensorTurn = normal.sensorTurn; l.zoom = z.getLower(); l.unlisted = normal.unlisted;
+        l.diagonal = Lens.widen(normal.diagonal, l.zoom); l.longSide = Lens.widen(normal.longSide, l.zoom);
+        return l;
+    }
+
     /** Every usable lens, front ones first, widest first. */
     List<Lens> lenses() {
         List<Lens> out = new ArrayList<>();
-        String[] ids;
-        try { ids = manager.getCameraIdList(); } catch (Exception e) { error = String.valueOf(e.getMessage()); return out; }
+        List<String> ids;
+        try { ids = new ArrayList<>(Arrays.asList(manager.getCameraIdList())); } catch (Exception e) { error = String.valueOf(e.getMessage()); return out; }
+        if (unlisted == null) unlisted = unlisted(ids);
+        ids.addAll(unlisted);
         for (String id : ids) {
             try {
                 CameraCharacteristics c = manager.getCameraCharacteristics(id);
                 if (!has(c, CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE)) continue; // depth sensors and the like
                 Lens normal = measure(c, id, null);
+                normal.unlisted = unlisted.contains(id);
+                if (normal.unlisted && normal.diagonal <= 0) continue;
                 add(out, normal);
+                Lens wide = zoomedOut(c, id, normal);
+                if (wide != null) add(out, wide);
                 if (Build.VERSION.SDK_INT < 28 || !has(c, CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA)) continue;
                 Lens widest = null;
                 for (String p : c.getPhysicalCameraIds()) {

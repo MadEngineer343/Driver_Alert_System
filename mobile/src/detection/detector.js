@@ -1,5 +1,5 @@
 // Copied from the simulator (reference/simulator/detector.js). Differences, all from tests on a real phone:
-// the export, sureShutS, a smaller openGap, and the face model's blink score as a second reading of the eyes.
+// the export, sureShutS, dropDeg, a smaller openGap, and the face model's blink score as a second reading of the eyes.
 // Drowsiness decision rules. No camera, screen or browser code in here, only numbers in and a
 // decision out, so the same rules can be carried over to the hardware stage.
 //
@@ -27,6 +27,7 @@ const DEFAULTS = {
   tiltWarnS: 1.5,       // first a short warning, so that a brief lean or glance stays quiet
   tiltAlarmS: 3.0,      // then the loud alarm
   tiltReturnS: 0.3,
+  dropDeg: 12, dropMoveDeg: 6, // face lost at least this far down, after moving this much in a second: a falling head
   nodDeg: 14, nodEyesS: 0.3, nodMaxS: 3.0, nodsForDrowsy: 2, nodWindowS: 120, // head drops with shut eyes, then jerks up
   yawnMouth: 0.5, yawnS: 1.5, yawnsForDrowsy: 3, yawnWindowS: 300,
   microsleepsForDrowsy: 2, microsleepWindowS: 600,
@@ -61,7 +62,7 @@ class DrowsinessDetector {
   clearTimers() {
     this.closedAt = null; this.openAt = null; this.down = false; this.seenShut = 0; this.hidden = false; this.mouthAt = null; this.yawned = false;
     this.awayAt = null; this.backAt = null; this.lostAt = null; this.openness = 1; this.last = null;
-    this.tiltAt = null; this.upAt = null; this.tiltDir = ''; this.nodAt = null; this.nodShut = 0; this.head = { forward: 0, side: 0, yaw: 0 };
+    this.path = []; this.tiltAt = null; this.upAt = null; this.tiltDir = ''; this.nodAt = null; this.nodShut = 0; this.head = { forward: 0, side: 0, yaw: 0 };
   }
 
   // open and closed are lists of frames recorded while the person had their eyes open, then shut.
@@ -123,8 +124,18 @@ class DrowsinessDetector {
       this.head = headAngles(f.R, this.cal.base);
       const v = Math.abs(this.head.yaw) > s.yawAway && Math.abs(f.camYaw) > 35 ? null : this.eyeOpenness(f);
       eyesSeen = v !== null; if (eyesSeen) this.openness = v;
-    } else if (this.lostAt === null) this.lostAt = t;
+    }
     const { forward, side, yaw } = this.head;
+    const lean = Math.max(forward, Math.abs(side));
+    if (f.face) { this.path.push([t, lean]); while (t - this.path[0][0] > 1000) this.path.shift(); }
+    else if (this.lostAt === null) {
+      this.lostAt = t;
+      // A head can fall out of the picture before it passes the tilt limit. Count that as a tilt from here on.
+      const from = Math.min(...this.path.filter(p => t - p[0] <= 1000).map(p => p[1]));
+      if (this.tiltAt === null && Math.abs(yaw) < s.yawAway - 8 && lean >= s.dropDeg && lean - from >= s.dropMoveDeg) {
+        this.tiltAt = t; this.upAt = null; this.tiltDir = forward >= Math.abs(side) ? 'forward' : side > 0 ? 'right' : 'left';
+      }
+    }
     // Turned right away, as when looking out of the side window: lids and tilt cannot be read, only the turn.
     profile = Math.abs(yaw) > s.yawAway - 8 && !eyesSeen;
     if (profile) { this.closedAt = null; this.openAt = null; this.tiltAt = null; this.nodAt = null; }
@@ -172,7 +183,6 @@ class DrowsinessDetector {
     const tiltFor = this.tiltAt === null ? 0 : ((this.upAt === null ? t : this.upAt) - this.tiltAt) / 1000;
 
     // Nodding off: the head sinks with the eyes shut, then comes back up.
-    const lean = Math.max(forward, Math.abs(side));
     if (profile) this.nodAt = null;
     else if (f.face && lean > s.nodDeg) { if (this.nodAt === null) { this.nodAt = t; this.nodShut = 0; } if (shut) this.nodShut += dt; }
     else if (f.face && this.nodAt !== null && lean < s.nodDeg * .6) {

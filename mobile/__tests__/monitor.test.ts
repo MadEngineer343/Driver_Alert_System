@@ -81,6 +81,23 @@ test('a blink just as the face is lost waits a second longer, and a real closure
   expect(firstAlarm(slump.log, start, 2)).toBeCloseTo(1.25, 1);
 });
 
+test.each([['forward', 1, 0], ['sideways', 0, 1]])('a head falling %s out of the picture is loud at 3 s, even with open eyes', (_, forward, side) => {
+  const d = driver(); d.setUp();
+  let n = 0; d.act(0.4, () => { n += 2; return { forward: n * forward, side: n * side }; }); // 16 degrees in 0.4 s
+  const start = d.act(4, { face: false });
+  expect(firstAlarm(d.log, start, 3)).toBeCloseTo(3.05, 1);
+  const back = driver(); back.setUp(); // straight up again within a second: quiet
+  n = 0; back.act(0.4, () => { n += 2; return { forward: n * forward, side: n * side }; }); back.act(1, { face: false }); back.act(3);
+  expect(back.log.alarms).toEqual([]); expect(back.log.events).toEqual([]);
+});
+
+test('a hidden face without a falling head is only announced', () => {
+  for (const pose of [{}, { forward: 13 }] as Pose[]) { // upright, and sitting still with the head a little down
+    const d = driver(); d.setUp(); d.act(3, pose); d.act(6, { face: false });
+    expect(d.log.alarms).toEqual([]); expect(d.log.events.map(e => e.type)).toEqual(['noface']);
+  }
+});
+
 test('the test report explains a false alarm', () => {
   const d = driver(); d.setUp(); d.m.startTest();
   let n = 0; d.act(8, () => ({ eye: ++n > 100 ? 0.2 : 1 })); // lids low from 5 s on
